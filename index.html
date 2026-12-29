@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#172033">
+<title>Qwirkle Scorekeeper</title>
+<style>
+:root{color-scheme:light;--ink:#172033;--muted:#687386;--paper:#f4f6fa;--card:#fff;--line:#e3e8f0;--accent:#3158d5;--gold:#f0b429}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.4 system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:var(--ink);color:white;padding:22px 18px 26px;text-align:center}header h1{margin:0;font-size:clamp(1.6rem,5vw,2.25rem);letter-spacing:-.04em}header p{margin:5px 0 0;color:#c4ccda;font-size:.95rem}
+main{width:min(760px,100%);margin:0 auto;padding:18px 14px 42px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 5px 18px #1720330a}
+.topline{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.topline h2{font-size:1.05rem;margin:0}
+button,input{font:inherit}button{border:0;border-radius:11px;padding:10px 14px;font-weight:700;cursor:pointer;touch-action:manipulation}button:focus-visible,input:focus-visible{outline:3px solid #8aa5ff;outline-offset:2px}
+.primary{background:var(--accent);color:white}.secondary{background:#edf1f8;color:var(--ink)}.danger{background:#fff0ef;color:#a32b27}.small{font-size:.86rem;padding:8px 11px}
+.players{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.player{border:1px solid var(--line);border-radius:15px;padding:14px;min-width:0}.player.leader{border:2px solid var(--gold);padding:13px}
+.player-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.name{font-weight:800;font-size:1.1rem;overflow-wrap:anywhere}.score{font-size:3rem;font-weight:850;letter-spacing:-.06em;line-height:1.1;margin:13px 0 15px;font-variant-numeric:tabular-nums}
+.score-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.qwirkle{grid-column:1/-1;background:#fff4d6;color:#674600;border:1px solid #f4d27b;padding:13px}.qwirkle strong{font-size:1.05rem}.qwirkle span{display:block;font-size:.78rem;font-weight:600;opacity:.8;margin-top:2px}
+.player-foot{display:flex;gap:7px;margin-top:9px}.player-foot button{flex:1}
+.add-row{display:flex;gap:8px}.add-row input{min-width:0;flex:1;border:1px solid var(--line);border-radius:11px;padding:11px 12px;background:white}
+.note{color:var(--muted);font-size:.86rem;margin:10px 0 0}.toolbar{display:flex;flex-wrap:wrap;gap:8px}.winner{background:#fff8e7;border:1px solid #f1d58c;border-radius:12px;padding:12px;margin-top:12px;font-weight:750;display:none}
+.history{max-height:180px;overflow:auto;margin:0;padding:0;list-style:none}.history li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.9rem}.history li:last-child{border:0}.history .delta{font-weight:800;white-space:nowrap}
+@media(max-width:420px){main{padding:13px 10px 32px}.panel{padding:13px}.score{font-size:2.7rem}}
+</style>
+</head>
+<body>
+<header><h1>Qwirkle Scorekeeper</h1><p>Keep the game moving. Tap the Qwirkle button for the 12-point bonus.</p></header>
+<main>
+<section class="panel">
+  <div class="topline"><h2>Players</h2><span id="playerCount" class="note" style="margin:0">0 / 4 players</span></div>
+  <div class="add-row"><input id="playerName" maxlength="24" placeholder="Player name" aria-label="Player name"><button id="addPlayer" class="primary">Add player</button></div>
+  <p class="note">Add 2–4 players to start. Scores are saved on this device.</p>
+</section>
+<section class="panel">
+  <div class="topline"><h2>Scoreboard</h2><span class="note" style="margin:0">Highest score wins</span></div>
+  <div id="players" class="players"></div>
+  <div id="winner" class="winner" role="status"></div>
+</section>
+<section class="panel">
+  <div class="topline"><h2>Game controls</h2></div>
+  <div class="toolbar"><button id="undo" class="secondary" disabled>↶ Undo last score</button><button id="finish" class="secondary" disabled>Finish game</button><button id="newGame" class="danger">New game</button></div>
+  <p class="note">A Qwirkle scores 12 points (6 for the line + 6 bonus). Use +1 / +5 or custom points for other scoring.</p>
+</section>
+<section class="panel">
+  <div class="topline"><h2>Recent scoring</h2><button id="clearHistory" class="secondary small">Clear log</button></div>
+  <ul id="history" class="history"><li class="note">Scoring actions will appear here.</li></ul>
+</section>
+</main>
+<script>
+(() => {
+ const $ = id => document.getElementById(id);
+ const KEY='qwirkle-scorekeeper-v1';
+ let state={players:[],history:[],finished:false};
+ try { const saved=JSON.parse(localStorage.getItem(KEY)); if(saved && Array.isArray(saved.players)) state={...state,...saved}; } catch(e){}
+ const save=()=>localStorage.setItem(KEY,JSON.stringify(state));
+ const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function addPlayer(){
+  const name=$('playerName').value.trim();
+  if(!name)return alert('Enter a player name.');
+  if(state.players.length>=4)return alert('Qwirkle supports up to 4 players.');
+  state.players.push({id:Date.now()+Math.random(),name,score:0}); $('playerName').value=''; render(); save();
+ }
+ function score(id,amount,label){
+  if(state.finished)return;
+  const p=state.players.find(x=>x.id===id); if(!p)return;
+  p.score+=amount; state.history.unshift({id:p.id,name:p.name,amount,label,at:Date.now()});
+  render();save();
+ }
+ function render(){
+  $('playerCount').textContent=`${state.players.length} / 4 players`;
+  $('addPlayer').disabled=state.players.length>=4 || state.finished;
+  $('playerName').disabled=state.players.length>=4 || state.finished;
+  const max=Math.max(0,...state.players.map(p=>p.score));
+  $('players').innerHTML=state.players.map(p=>`<article class="player ${p.score===max&&state.players.length>1?'leader':''}">
+   <div class="player-head"><span class="name">${escapeHtml(p.name)}</span><button class="secondary small rename" data-id="${p.id}" ${state.finished?'disabled':''}>Rename</button></div>
+   <div class="score">${p.score}</div>
+   <div class="score-actions">
+    <button class="qwirkle" data-id="${p.id}" ${state.finished?'disabled':''}><strong>✦ QWIRKLE +12</strong><span>One-tap six-tile line bonus</span></button>
+    <button class="secondary add" data-id="${p.id}" data-points="1" ${state.finished?'disabled':''}>+1</button>
+    <button class="secondary add" data-id="${p.id}" data-points="5" ${state.finished?'disabled':''}>+5</button>
+   </div>
+   <div class="player-foot"><button class="secondary small custom" data-id="${p.id}" ${state.finished?'disabled':''}>Custom + points</button><button class="danger small remove" data-id="${p.id}" ${state.finished?'disabled':''}>Remove</button></div>
+  </article>`).join('');
+  $('undo').disabled=!state.history.length;
+  $('finish').disabled=state.players.length<2||state.finished;
+  const winner=$('winner');
+  if(state.finished && state.players.length){const best=Math.max(...state.players.map(p=>p.score));const names=state.players.filter(p=>p.score===best).map(p=>p.name);winner.style.display='block';winner.textContent=names.length>1?`It's a tie: ${names.join(' & ')} with ${best} points!`:`${names[0]} wins with ${best} points!`;}
+  else {winner.style.display='none';}
+  $('history').innerHTML=state.history.length?state.history.slice(0,30).map(h=>`<li><span>${escapeHtml(h.name)} — ${escapeHtml(h.label)}</span><span class="delta">+${h.amount}</span></li>`).join(''):'<li class="note">Scoring actions will appear here.</li>';
+ }
+ $('addPlayer').addEventListener('click',addPlayer);
+ $('playerName').addEventListener('keydown',e=>{if(e.key==='Enter')addPlayer()});
+ $('players').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const id=Number(b.dataset.id),p=state.players.find(x=>x.id===id);if(!p)return;
+  if(b.classList.contains('qwirkle'))score(id,12,'Qwirkle');
+  if(b.classList.contains('add')){const n=Number(b.dataset.points);score(id,n,`+${n}`);}
+  if(b.classList.contains('custom')){const raw=prompt(`Points to add to ${p.name}:`);if(raw===null)return;const n=Number(raw);if(!Number.isInteger(n)||n<=0||n>999){alert('Enter a whole number from 1 to 999.');return;}score(id,n,`+${n} custom`);}
+  if(b.classList.contains('rename')){const name=prompt('Player name:',p.name);if(name&&name.trim()){p.name=name.trim().slice(0,24);state.history.forEach(h=>{if(h.id===id)h.name=p.name});save();render();}}
+  if(b.classList.contains('remove')){if(confirm(`Remove ${p.name} from this game?`)){state.players=state.players.filter(x=>x.id!==id);state.history=state.history.filter(h=>h.id!==id);save();render();}}
+ });
+ $('undo').addEventListener('click',()=>{const h=state.history.shift();if(!h)return;const p=state.players.find(x=>x.id===h.id);if(p)p.score=Math.max(0,p.score-h.amount);save();render();});
+ $('finish').addEventListener('click',()=>{if(confirm('Finish this game and show the winner?')){state.finished=true;save();render();}});
+ $('newGame').addEventListener('click',()=>{if(confirm('Start a new game? This resets all scores and the scoring log.')){state.players.forEach(p=>p.score=0);state.history=[];state.finished=false;save();render();}});
+ $('clearHistory').addEventListener('click',()=>{if(confirm('Clear the scoring log? Scores will not change.')){state.history=[];save();render();}});
+ render();
+})();
+</script>
+</body>
+</html>
